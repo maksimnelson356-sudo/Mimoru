@@ -79,8 +79,8 @@ def test_chat_voice_admin_cannot_outrank_the_ranks_above_it() -> None:
     assert RANK_LEVELS[CHAT_ADMIN] > RANK_LEVELS[CHAT_VOICE_ADMIN]
     assert RANK_LEVELS[CHAT_VOICE_ADMIN] > RANK_LEVELS[VOICE_ADMIN]
     # Права, которые позволяют обойти иерархию, ранг выше получить не может.
-    # ban и mute выданы CHAT_VOICE_ADMIN по решению владельца (расширенные права).
-    for forbidden in ("unban", "kick", "promote_admins"):
+    # ban, mute, unban и unmute выданы CHAT_VOICE_ADMIN по решению владельца.
+    for forbidden in ("kick", "promote_admins"):
         assert forbidden not in ROLE_CEILINGS[CHAT_VOICE_ADMIN]
 
 

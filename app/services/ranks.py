@@ -114,7 +114,9 @@ ROLE_CEILINGS: dict[str, set[str]] = {
     },
     CHAT_VOICE_ADMIN: {
         "mute",
+        "unmute",
         "ban",
+        "unban",
         "warn",
         "delete",
         "restrict_media",
@@ -135,7 +137,9 @@ DEFAULT_ROLE_PERMISSIONS: dict[str, dict[str, bool]] = {
     CHAT_ADMIN: {name: True for name in ROLE_CEILINGS[CHAT_ADMIN]},
     CHAT_VOICE_ADMIN: {
         "mute": True,
+        "unmute": True,
         "ban": True,
+        "unban": True,
         "warn": True,
         "delete": True,
         "restrict_media": True,
