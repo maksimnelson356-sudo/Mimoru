@@ -13,7 +13,7 @@ async def get_actor_rank_with_access(
     group: Group,
     user_id: int,
 ) -> ActorRank | None:
-    """Resolve an actor only while the assignment's access mode is valid.
+    """Resolve an actor's rank for permission checks.
 
     The ``access_mode`` field (``bot_only`` / ``telegram``) describes how the
     administrator was provisioned, not a hard gate for using Mimoru bot
@@ -30,11 +30,7 @@ async def get_actor_rank_with_access(
     assignment = actor.assignment
     if assignment is None:
         return None
-
-    mode = getattr(assignment, "access_mode", "bot_only")
-    if mode in {"bot_only", "telegram"}:
-        return actor
-    return None
+    return actor
 
 
 async def can_use_rank_permission(

@@ -36,7 +36,7 @@ async def test_bot_only_assignment_does_not_require_telegram_admin(monkeypatch):
 
 
 @pytest.mark.asyncio
-async def test_unknown_access_mode_fails_closed(monkeypatch):
+async def test_unknown_access_mode_still_resolved(monkeypatch):
     assignment = SimpleNamespace(access_mode="legacy_unknown")
     actor = SimpleNamespace(level=80, code="chief_admin", assignment=assignment)
     group = SimpleNamespace(id=1, telegram_chat_id=-100123)
@@ -46,7 +46,7 @@ async def test_unknown_access_mode_fails_closed(monkeypatch):
 
     monkeypatch.setattr(rank_access, "get_actor_rank", fake_actor)
     resolved = await rank_access.get_actor_rank_with_access(object(), object(), group, 42)
-    assert resolved is None
+    assert resolved is actor  # access_mode не блокирует; права проверяются через actor_has_permission
 
 
 @pytest.mark.asyncio
