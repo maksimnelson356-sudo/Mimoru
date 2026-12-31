@@ -119,6 +119,12 @@ async def _telegram_call(call):
             await asyncio.sleep(float(exc.retry_after) + 0.2)
 
 
+# Сканирование известных участников выполняется батчами, чтобы не удерживать
+# сетевое соединение с Telegram слишком długo и не превышать лимиты API.
+_SCAN_BATCH_SIZE = 20
+_SCAN_BATCH_DELAY_SECONDS = 1.0
+
+
 async def scan_known_members(bot: Bot, session: AsyncSession, group: Group) -> ScanResult:
     """Refresh deleted-account state for members already known to Mimoru.
 
@@ -126,8 +132,8 @@ async def scan_known_members(bot: Bot, session: AsyncSession, group: Group) -> S
     Therefore the scan covers IDs Mimoru has observed via messages, joins or
     chat-member updates. The UI explicitly discloses this limitation.
 
-    This function releases the DB connection between each Telegram API call
-    to prevent pool exhaustion under high member counts.
+    Members are processed in batches with a delay between batches to avoid
+    hitting Telegram API rate limits on large groups.
     """
     chat_id = group.telegram_chat_id
     group_id = group.id
@@ -144,28 +150,34 @@ async def scan_known_members(bot: Bot, session: AsyncSession, group: Group) -> S
     )
 
     checked = deleted = present = inaccessible = 0
-    for row in rows:
-        try:
-            member = await _telegram_call(
-                lambda uid=row.user_telegram_id: bot.get_chat_member(chat_id, uid)
-            )
-        except (TelegramBadRequest, TelegramForbiddenError):
-            inaccessible += 1
-            continue
-        checked += 1
-        row.last_checked_at = datetime.now(timezone.utc)
-        if member.status in {ChatMemberStatus.LEFT, ChatMemberStatus.KICKED}:
-            row.is_present = False
-            continue
-        row.is_present = True
-        present += 1
-        user = member.user
-        row.is_deleted_account = is_deleted_profile(user)
-        row.is_bot = getattr(user, "is_bot", False)
-        if row.is_deleted_account:
-            deleted += 1
-        await upsert_user(session, user)
-    await session.flush()
+    total = len(rows)
+    for start in range(0, total, _SCAN_BATCH_SIZE):
+        batch = rows[start:start + _SCAN_BATCH_SIZE]
+        for row in batch:
+            try:
+                member = await _telegram_call(
+                    lambda uid=row.user_telegram_id: bot.get_chat_member(chat_id, uid)
+                )
+            except (TelegramBadRequest, TelegramForbiddenError):
+                inaccessible += 1
+                continue
+            checked += 1
+            row.last_checked_at = datetime.now(timezone.utc)
+            if member.status in {ChatMemberStatus.LEFT, ChatMemberStatus.KICKED}:
+                row.is_present = False
+                continue
+            row.is_present = True
+            present += 1
+            user = member.user
+            row.is_deleted_account = is_deleted_profile(user)
+            row.is_bot = getattr(user, "is_bot", False)
+            if row.is_deleted_account:
+                deleted += 1
+            await upsert_user(session, user)
+        await session.flush()
+        # Пауза между батчами, чтобы не превышать лимиты Telegram API.
+        if start + _SCAN_BATCH_SIZE < total:
+            await asyncio.sleep(_SCAN_BATCH_DELAY_SECONDS)
     return ScanResult(
         checked=checked,
         deleted=deleted,

@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import asyncio
 import json
 import secrets
 from datetime import UTC, datetime, timedelta
@@ -7,6 +8,7 @@ from html import escape
 
 import structlog
 from aiogram import Bot, F, Router
+from aiogram.enums import ChatType
 from aiogram.exceptions import TelegramBadRequest, TelegramForbiddenError
 from aiogram.fsm.context import FSMContext
 from aiogram.fsm.state import State, StatesGroup
@@ -1085,7 +1087,7 @@ async def kick_bots_execute(
         ).all()[:KICK_BOTS_PAGE_SIZE]
     )
     removed = failed = skipped = 0
-    for row in rows:
+    for index, row in enumerate(rows):
         if row.user_telegram_id == group.owner_telegram_id:
             skipped += 1
             continue
@@ -1122,6 +1124,9 @@ async def kick_bots_execute(
                 error=str(exc),
             )
             failed += 1
+        # Rate-limit between Telegram API calls to avoid 429 Too Many Requests.
+        if index < len(rows) - 1:
+            await asyncio.sleep(0.4)
     await session.commit()
     text = (
         panel_header("Исключение ботов", f"Группа: {group.title}")
@@ -1140,3 +1145,73 @@ async def kick_bots_execute(
     )
     await callback.message.edit_text(text, reply_markup=keyboard)
     await callback.answer()
+
+
+# ---------------------------------------------------------------------------
+# Text command: /kickbots — mass bot kick from group chat
+# ---------------------------------------------------------------------------
+
+@router.message(F.chat.type.in_({ChatType.GROUP, ChatType.SUPERGROUP}), F.text.regexp(r"(?i)^/kickbots\s*$"))
+async def kick_bots_command(message: Message, session: AsyncSession) -> None:
+    """Массовое исключение ботов по текстовой команде (только владелец группы / сервис-владелец)."""
+    group = await session.scalar(
+        select(Group).where(
+            Group.telegram_chat_id == message.chat.id,
+            Group.is_active.is_(True),
+        )
+    )
+    if not group:
+        return
+    if not is_service_owner(message.from_user.id):
+        managed = await session.scalar(
+            select(Group).where(
+                Group.id == group.id,
+                owner_or_admin_clause(message.from_user.id),
+            )
+        )
+        if not managed:
+            await message.answer(
+                "Только владелец группы или администратор панели может исключить ботов."
+            )
+            return
+    rows = list(
+        (
+            await session.scalars(
+                select(GroupMember).where(
+                    GroupMember.group_id == group.id,
+                    GroupMember.is_bot.is_(True),
+                    GroupMember.is_present.is_(True),
+                    GroupMember.is_deleted_account.is_(False),
+                ).order_by(GroupMember.joined_at.desc().nullslast())
+            )
+        ).all()[:KICK_BOTS_PAGE_SIZE]
+    )
+    if not rows:
+        await message.answer("В этой группе нет ботов для исключения.")
+        return
+    text = (
+        panel_header(
+            "Исключение ботов",
+            f"Группа: {group.title}",
+        )
+        + f"\n\nНайдено ботов: {len(rows)}"
+        + "\n\nПосле нажатия «Исключить» каждый бот будет удалён из группы через Telegram API. "
+        "Боты, которые являются администраторами Telegram, не будут затронуты."
+    )
+    keyboard = InlineKeyboardMarkup(
+        inline_keyboard=[
+            [
+                InlineKeyboardButton(
+                    text=f"✅ Исключить {len(rows)} ботов",
+                    callback_data=f"kick_bots:confirm:{group.id}",
+                )
+            ],
+            [
+                InlineKeyboardButton(
+                    text="❌ Отмена",
+                    callback_data=f"group_section:{group.id}:members",
+                )
+            ],
+        ]
+    )
+    await message.answer(text, reply_markup=keyboard)

@@ -133,6 +133,24 @@ class Settings(BaseSettings):
             )
         return value
 
+    @field_validator("default_mute_seconds")
+    @classmethod
+    def validate_default_mute_upper_bound(cls, value: int) -> int:
+        if value > 31_536_000:  # 1 год в секундах
+            raise ValueError(
+                "default_mute_seconds must not exceed 31536000 (1 year)"
+            )
+        return value
+
+    @field_validator("public_base_url")
+    @classmethod
+    def validate_public_base_url_https(cls, value: str) -> str:
+        if value and not value.startswith("https://"):
+            raise ValueError(
+                "PUBLIC_BASE_URL must start with https:// when set"
+            )
+        return value
+
     @field_validator("health_port")
     @classmethod
     def validate_health_port(cls, value: int) -> int:
