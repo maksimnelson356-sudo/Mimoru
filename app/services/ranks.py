@@ -113,6 +113,8 @@ ROLE_CEILINGS: dict[str, set[str]] = {
         "assign_helper",
     },
     CHAT_VOICE_ADMIN: {
+        "mute",
+        "ban",
         "warn",
         "delete",
         "restrict_media",
@@ -132,7 +134,15 @@ DEFAULT_ROLE_PERMISSIONS: dict[str, dict[str, bool]] = {
     CHIEF_ADMIN: {name: True for name in ROLE_CEILINGS[CHIEF_ADMIN]},
     CHAT_ADMIN: {name: True for name in ROLE_CEILINGS[CHAT_ADMIN]},
     CHAT_VOICE_ADMIN: {
-        name: True for name in ROLE_CEILINGS[CHAT_VOICE_ADMIN]
+        "mute": True,
+        "ban": True,
+        "warn": True,
+        "delete": True,
+        "restrict_media": True,
+        "voice_warn": True,
+        "manage_video_chats": True,
+        "info": True,
+        "history": True,
     },
     VOICE_ADMIN: {name: True for name in ROLE_CEILINGS[VOICE_ADMIN]},
     HELPER: {name: True for name in ROLE_CEILINGS[HELPER]},

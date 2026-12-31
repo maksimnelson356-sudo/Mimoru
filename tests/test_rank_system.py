@@ -103,9 +103,11 @@ def test_chat_voice_admin_moderates_chats_without_ban_rights() -> None:
     assert "voice_warn" in ceiling
     assert "manage_video_chats" in ceiling
     assert "delete" in ceiling
-    # Голосовой ранг не выдаёт банов, мутов и киков: это полномочия
+    assert "mute" in ceiling
+    assert "ban" in ceiling
+    # unban, kick и promote_admins не выдаются голосовому рангу — это полномочия
     # ранга выше, иначе он стал бы обходом иерархии.
-    for permission in ("ban", "unban", "mute", "kick", "promote_admins"):
+    for permission in ("unban", "kick", "promote_admins"):
         assert permission not in ceiling
     assert set(DEFAULT_ROLE_PERMISSIONS[CHAT_VOICE_ADMIN]) == ceiling
     assert all(DEFAULT_ROLE_PERMISSIONS[CHAT_VOICE_ADMIN].values())
