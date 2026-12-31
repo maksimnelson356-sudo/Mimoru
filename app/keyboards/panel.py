@@ -205,6 +205,8 @@ def members_menu(group_id: int) -> InlineKeyboardMarkup:
         [InlineKeyboardButton(text="🔎 Найти участника", callback_data=f"member_find:{group_id}")],
         [InlineKeyboardButton(text="🏆 Активные", callback_data=f"people_active:{group_id}"), InlineKeyboardButton(text="😴 Неактивные", callback_data=f"people_inactive:{group_id}")],
         [InlineKeyboardButton(text="🆕 Новички", callback_data=f"people_new:{group_id}"), InlineKeyboardButton(text="🤖 Подозрительные", callback_data=f"people_suspicious:{group_id}")],
+        [InlineKeyboardButton(text="🤖 Боты", callback_data=f"people_bots:{group_id}")],
+        [InlineKeyboardButton(text="🚫 Исключить ботов", callback_data=f"kick_bots:{group_id}")],
         [
             InlineKeyboardButton(text="⚠️ Предупреждения", callback_data=f"active_punishments:{group_id}:warn"),
             InlineKeyboardButton(text="🔇 Муты", callback_data=f"active_punishments:{group_id}:mute"),

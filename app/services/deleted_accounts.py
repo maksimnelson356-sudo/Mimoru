@@ -36,6 +36,7 @@ async def track_group_member(
         user_telegram_id=tg_user.id,
         is_present=present,
         is_deleted_account=is_deleted_profile(tg_user),
+        is_bot=getattr(tg_user, "is_bot", False),
         last_seen_at=now,
         joined_at=now,
         last_checked_at=now if checked else None,
@@ -45,6 +46,7 @@ async def track_group_member(
         set_={
             "is_present": stmt.excluded.is_present,
             "is_deleted_account": stmt.excluded.is_deleted_account,
+            "is_bot": stmt.excluded.is_bot,
             "last_seen_at": stmt.excluded.last_seen_at,
             "last_checked_at": now if checked else GroupMember.last_checked_at,
         },
@@ -159,6 +161,7 @@ async def scan_known_members(bot: Bot, session: AsyncSession, group: Group) -> S
         present += 1
         user = member.user
         row.is_deleted_account = is_deleted_profile(user)
+        row.is_bot = getattr(user, "is_bot", False)
         if row.is_deleted_account:
             deleted += 1
         await upsert_user(session, user)

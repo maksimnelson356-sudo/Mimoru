@@ -10,7 +10,7 @@ from aiogram import Bot, F, Router
 from aiogram.exceptions import TelegramBadRequest, TelegramForbiddenError
 from aiogram.fsm.context import FSMContext
 from aiogram.fsm.state import State, StatesGroup
-from aiogram.types import CallbackQuery, Message
+from aiogram.types import CallbackQuery, InlineKeyboardButton, InlineKeyboardMarkup, Message
 from redis.asyncio import Redis
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -59,6 +59,7 @@ PEOPLE_CALLBACK_FAMILIES = (
     "people_inactive",
     "people_new",
     "people_suspicious",
+    "people_bots",
 )
 
 
@@ -581,7 +582,7 @@ async def member_history(callback: CallbackQuery, session: AsyncSession) -> None
     await callback.answer()
 
 
-@router.callback_query(F.data.regexp(r"^people_(active|inactive|new|suspicious):\d+$"))
+@router.callback_query(F.data.regexp(r"^people_(active|inactive|new|suspicious|bots):\d+$"))
 async def people_segment(callback: CallbackQuery, session: AsyncSession) -> None:
     prefix, raw_group = callback.data.rsplit(":", 1)
     kind = prefix.split("_", 1)[1]
@@ -613,6 +614,11 @@ async def people_segment(callback: CallbackQuery, session: AsyncSession) -> None
     elif kind == "active":
         query = query.order_by(GroupMember.last_seen_at.desc())
         title = "Недавно активные"
+    elif kind == "bots":
+        query = query.where(GroupMember.is_bot.is_(True)).order_by(
+            GroupMember.joined_at.desc().nullslast()
+        )
+        title = "Боты"
     else:
         query = query.where(
             (GroupMember.joined_at >= now - timedelta(days=2))
@@ -991,3 +997,146 @@ async def complaint_close(callback: CallbackQuery, session: AsyncSession) -> Non
 @router.callback_query(F.data.regexp(r"^complaint_reject:\d+:\d+$"))
 async def complaint_reject(callback: CallbackQuery, session: AsyncSession) -> None:
     await _close_complaint(callback, session, "rejected", "Отклонено из панели")
+
+
+# ---------------------------------------------------------------------------
+# Mass bot kick
+# ---------------------------------------------------------------------------
+
+KICK_BOTS_PAGE_SIZE = 50
+
+
+@router.callback_query(F.data.regexp(r"^kick_bots:\d+$"))
+async def kick_bots_confirm(callback: CallbackQuery, session: AsyncSession) -> None:
+    """Show confirmation screen before mass-kicking bots from the group."""
+    _, raw_group = callback.data.split(":")
+    group = await owned_group(
+        session, int(raw_group), callback.from_user.id, for_update=True
+    )
+    if not group:
+        await callback.answer("Нет доступа.", show_alert=True)
+        return
+    rows = list(
+        (
+            await session.scalars(
+                select(GroupMember).where(
+                    GroupMember.group_id == group.id,
+                    GroupMember.is_bot.is_(True),
+                    GroupMember.is_present.is_(True),
+                    GroupMember.is_deleted_account.is_(False),
+                ).order_by(GroupMember.joined_at.desc().nullslast())
+            )
+        ).all()[:KICK_BOTS_PAGE_SIZE]
+    )
+    if not rows:
+        await callback.answer("В этой группе нет ботов для исключения.", show_alert=True)
+        return
+    text = (
+        panel_header(
+            "Исключение ботов",
+            f"Группа: {group.title}",
+        )
+        + f"\n\nНайдено ботов: {len(rows)}"
+        + "\n\nПосле нажатия «Исключить» каждый бот будет удалён из группы через Telegram API. "
+        "Боты, которые являются администраторами Telegram, не будут затронуты."
+    )
+    keyboard = InlineKeyboardMarkup(
+        inline_keyboard=[
+            [
+                InlineKeyboardButton(
+                    text=f"✅ Исключить {len(rows)} ботов",
+                    callback_data=f"kick_bots:confirm:{group.id}",
+                )
+            ],
+            [
+                InlineKeyboardButton(
+                    text="❌ Отмена",
+                    callback_data=f"group_section:{group.id}:members",
+                )
+            ],
+        ]
+    )
+    await callback.message.edit_text(text, reply_markup=keyboard)
+    await callback.answer()
+
+
+@router.callback_query(F.data.regexp(r"^kick_bots:confirm:\d+$"))
+async def kick_bots_execute(
+    callback: CallbackQuery, bot: Bot, session: AsyncSession
+) -> None:
+    """Kick all known bots from the group."""
+    _, _, raw_group = callback.data.split(":")
+    group = await owned_group(
+        session, int(raw_group), callback.from_user.id, for_update=True
+    )
+    if not group:
+        await callback.answer("Нет доступа.", show_alert=True)
+        return
+    rows = list(
+        (
+            await session.scalars(
+                select(GroupMember).where(
+                    GroupMember.group_id == group.id,
+                    GroupMember.is_bot.is_(True),
+                    GroupMember.is_present.is_(True),
+                    GroupMember.is_deleted_account.is_(False),
+                ).order_by(GroupMember.joined_at.desc().nullslast())
+            )
+        ).all()[:KICK_BOTS_PAGE_SIZE]
+    )
+    removed = failed = skipped = 0
+    for row in rows:
+        if row.user_telegram_id == group.owner_telegram_id:
+            skipped += 1
+            continue
+        try:
+            if await target_is_protected(
+                bot, group.telegram_chat_id, row.user_telegram_id
+            ):
+                skipped += 1
+                continue
+        except (TelegramBadRequest, TelegramForbiddenError):
+            # If we cannot verify, treat as not protected and attempt the kick.
+            pass
+        try:
+            await bot.kick_chat_member(
+                chat_id=group.telegram_chat_id,
+                user_id=row.user_telegram_id,
+                revoke_messages=False,
+            )
+            row.is_present = False
+            row.last_checked_at = datetime.now(UTC)
+            removed += 1
+            log_action(
+                session,
+                group.id,
+                callback.from_user.id,
+                row.user_telegram_id,
+                "kick_bot",
+                "Исключён бот из панели",
+            )
+        except (TelegramBadRequest, TelegramForbiddenError) as exc:
+            structlog.get_logger().warning(
+                "kick_bot_failed",
+                user_id=row.user_telegram_id,
+                error=str(exc),
+            )
+            failed += 1
+    await session.commit()
+    text = (
+        panel_header("Исключение ботов", f"Группа: {group.title}")
+        + f"\n\nИсключено: {removed}"
+        + f"\nНе удалось: {failed}"
+        + (f"\nПропущено (защищённые): {skipped}" if skipped else "")
+    )
+    keyboard = InlineKeyboardMarkup(
+        inline_keyboard=[
+            [
+                InlineKeyboardButton(
+                    text="◀️ К участникам", callback_data=f"group_section:{group.id}:members"
+                )
+            ]
+        ]
+    )
+    await callback.message.edit_text(text, reply_markup=keyboard)
+    await callback.answer()

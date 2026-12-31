@@ -155,6 +155,7 @@ class GroupMember(Base):
     user_telegram_id: Mapped[int] = mapped_column(BigInteger, index=True)
     is_present: Mapped[bool] = mapped_column(Boolean, default=True, index=True)
     is_deleted_account: Mapped[bool] = mapped_column(Boolean, default=False, index=True)
+    is_bot: Mapped[bool] = mapped_column(Boolean, default=False, index=True)
     last_seen_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now()
     )
