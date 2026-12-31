@@ -6,7 +6,7 @@ from app.services import rank_access
 
 
 @pytest.mark.asyncio
-async def test_stale_telegram_assignment_fails_closed(monkeypatch):
+async def test_stale_telegram_assignment_still_resolved(monkeypatch):
     assignment = SimpleNamespace(access_mode="telegram")
     actor = SimpleNamespace(level=80, code="chief_admin", assignment=assignment)
     group = SimpleNamespace(id=1, telegram_chat_id=-100123)
@@ -14,14 +14,10 @@ async def test_stale_telegram_assignment_fails_closed(monkeypatch):
     async def fake_actor(*args, **kwargs):
         return actor
 
-    async def fake_is_admin(*args, **kwargs):
-        return False
-
     monkeypatch.setattr(rank_access, "get_actor_rank", fake_actor)
-    monkeypatch.setattr(rank_access, "is_telegram_admin", fake_is_admin)
 
     resolved = await rank_access.get_actor_rank_with_access(object(), object(), group, 42)
-    assert resolved is None
+    assert resolved is actor
 
 
 @pytest.mark.asyncio
@@ -29,22 +25,14 @@ async def test_bot_only_assignment_does_not_require_telegram_admin(monkeypatch):
     assignment = SimpleNamespace(access_mode="bot_only")
     actor = SimpleNamespace(level=80, code="chief_admin", assignment=assignment)
     group = SimpleNamespace(id=1, telegram_chat_id=-100123)
-    telegram_checks = 0
 
     async def fake_actor(*args, **kwargs):
         return actor
 
-    async def fake_is_admin(*args, **kwargs):
-        nonlocal telegram_checks
-        telegram_checks += 1
-        return False
-
     monkeypatch.setattr(rank_access, "get_actor_rank", fake_actor)
-    monkeypatch.setattr(rank_access, "is_telegram_admin", fake_is_admin)
 
     resolved = await rank_access.get_actor_rank_with_access(object(), object(), group, 42)
     assert resolved is actor
-    assert telegram_checks == 0
 
 
 @pytest.mark.asyncio

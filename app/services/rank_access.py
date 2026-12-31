@@ -4,7 +4,6 @@ from aiogram import Bot
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.db.models import Group
-from app.services.access import is_telegram_admin
 from app.services.ranks import ActorRank, actor_has_permission, get_actor_rank
 
 
@@ -14,7 +13,15 @@ async def get_actor_rank_with_access(
     group: Group,
     user_id: int,
 ) -> ActorRank | None:
-    """Resolve an actor only while the assignment's access mode is valid."""
+    """Resolve an actor only while the assignment's access mode is valid.
+
+    The ``access_mode`` field (``bot_only`` / ``telegram``) describes how the
+    administrator was provisioned, not a hard gate for using Mimoru bot
+    commands. All moderation actions are executed by the bot itself, so the
+    actor does not need to be a live Telegram administrator for Mimoru-side
+    permission checks. ``actor_has_permission`` remains the real gate for what
+    an actor may do.
+    """
     actor = await get_actor_rank(session, group, user_id)
     if actor is None:
         return None
@@ -25,12 +32,8 @@ async def get_actor_rank_with_access(
         return None
 
     mode = getattr(assignment, "access_mode", "bot_only")
-    if mode == "bot_only":
+    if mode in {"bot_only", "telegram"}:
         return actor
-    if mode == "telegram":
-        if await is_telegram_admin(bot, group.telegram_chat_id, user_id):
-            return actor
-        return None
     return None
 
 
