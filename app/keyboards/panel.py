@@ -541,7 +541,7 @@ def member_card_menu(group_id: int, user_id: int, has_mute: bool, has_ban: bool,
         rows.append([InlineKeyboardButton(text="✅ Разблокировать", callback_data=f"member_action:{group_id}:{user_id}:unban")])
     rows += [
         [InlineKeyboardButton(text="📜 История действий", callback_data=f"member_history:{group_id}:{user_id}")],
-        [InlineKeyboardButton(text="🏷 Теги", callback_data=f"member_tags:{group_id}:{user_id}"), InlineKeyboardButton(text="📝 Заметки", callback_data=f"member_notes:{group_id}:{user_id}")],
+        [InlineKeyboardButton(text="📋 Паспорт", callback_data=f"member_passport:{group_id}:{user_id}"), InlineKeyboardButton(text="🏷 Теги", callback_data=f"member_tags:{group_id}:{user_id}"), InlineKeyboardButton(text="📝 Заметки", callback_data=f"member_notes:{group_id}:{user_id}")],
         [InlineKeyboardButton(text="◀️ К участникам", callback_data=f"group_section:{group_id}:members")],
     ]
     return InlineKeyboardMarkup(inline_keyboard=rows)

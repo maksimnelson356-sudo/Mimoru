@@ -791,3 +791,31 @@ class GroupSubscriptionEvent(Base):
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), index=True
     )
+
+
+class GroupPassport(Base):
+    """Cross-group reputation passport for a user.
+
+    One row per user, aggregating activity across all groups Mimoru knows
+    them in. Used to show a reputation summary when a user joins a new group
+    or when their member card is opened.
+    """
+
+    __tablename__ = "group_passports"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    user_telegram_id: Mapped[int] = mapped_column(BigInteger, unique=True, index=True)
+    # Group IDs where the user has "trusted" reputation.
+    trusted_in_groups: Mapped[list[int]] = mapped_column(JSON, default=list)
+    total_messages: Mapped[int] = mapped_column(Integer, default=0)
+    total_warnings: Mapped[int] = mapped_column(Integer, default=0)
+    total_mutes: Mapped[int] = mapped_column(Integer, default=0)
+    total_bans: Mapped[int] = mapped_column(Integer, default=0)
+    total_complaints: Mapped[int] = mapped_column(Integer, default=0)
+    total_deleted_messages: Mapped[int] = mapped_column(Integer, default=0)
+    groups_known: Mapped[int] = mapped_column(Integer, default=0)
+    cross_group_score: Mapped[int] = mapped_column(Integer, default=50)
+    cross_group_trust: Mapped[str] = mapped_column(String(32), default="normal")
+    last_updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), index=True
+    )

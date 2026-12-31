@@ -48,6 +48,7 @@ from app.services.access import (
 from app.services.message_ttl import send_group_notice
 from app.services.moderation import UNMUTED, deactivate_punishments, log_action
 from app.services.moderation_reasons import active_reasons
+from app.services.passport import get_passport_summary
 from app.services.people import calculate_reputation, days_since, trust_label
 from app.services.permissions import target_is_protected
 from app.services.public_identity import public_user_token, stored_visible_name
@@ -228,6 +229,24 @@ async def _member_card(session: AsyncSession, group: Group, user_id: int):
         + "\n\n<b>Активные ограничения</b>\n"
         + ("\n".join(active_lines) if active_lines else "Нет активных ограничений.")
     )
+
+    # Cross-group passport summary.
+    passport = await get_passport_summary(session, user_id)
+    if passport and passport["groups_known"] > 1:
+        trust_map = {
+            "trusted": "🟢 проверен",
+            "normal": "🔵 обычный",
+            "new": "🟡 новый",
+            "watch": "🔴 под наблюдением",
+        }
+        text += (
+            "\n\n<b>Групповой паспорт (крос-групповая репутация)</b>"
+            + f"\nГрупп где известен: {passport['groups_known']}"
+            + f"\nРепутация: {trust_map.get(passport['cross_group_trust'], '🔵 обычный')} ({passport['cross_group_score']}/100)"
+            + f"\nВсего сообщений: {passport['total_messages']}"
+            + f"\nПредупреждений: {passport['total_warnings']} · Мутов: {passport['total_mutes']} · Банов: {passport['total_bans']}"
+        )
+
     return text, member_card_menu(group.id, user_id, has_mute, has_ban, warnings)
 
 
@@ -293,6 +312,53 @@ async def member_card(callback: CallbackQuery, session: AsyncSession) -> None:
         return
     text, markup = await _member_card(session, group, int(raw_user))
     await callback.message.edit_text(text, reply_markup=markup)
+    await callback.answer()
+
+
+@router.callback_query(F.data.regexp(r"^member_passport:\d+:-?\d+$"))
+async def member_passport(callback: CallbackQuery, session: AsyncSession) -> None:
+    """Show detailed cross-group passport for a member."""
+    _, raw_group, raw_user = callback.data.split(":")
+    group = await accessible_group(session, int(raw_group), callback.from_user.id)
+    if not group:
+        await callback.answer("Нет доступа.", show_alert=True)
+        return
+    user_id = int(raw_user)
+    passport = await get_passport_summary(session, user_id)
+    if not passport:
+        await callback.answer("Паспорт не найден.", show_alert=True)
+        return
+    trust_map = {
+        "trusted": "🟢 проверен",
+        "normal": "🔵 обычный",
+        "new": "🟡 новый",
+        "watch": "🔴 под наблюдением",
+    }
+    text = (
+        panel_header("Групповой паспорт", public_user_token(user_id))
+        + f"\n\nГрупп где известен: {passport['groups_known']}"
+        + f"\nРепутация: {trust_map.get(passport['cross_group_trust'], '🔵 обычный')} ({passport['cross_group_score']}/100)"
+        + f"\nВсего сообщений: {passport['total_messages']}"
+        + f"\nПредупреждений: {passport['total_warnings']}"
+        + f"\nМутов: {passport['total_mutes']}"
+        + f"\nБанов: {passport['total_bans']}"
+        + f"\nЖалоб: {passport['total_complaints']}"
+    )
+    if passport["trusted_in_groups"]:
+        text += f"\n\nДоверен в группах: {', '.join(str(g) for g in passport['trusted_in_groups'])}"
+    await callback.message.edit_text(
+        text,
+        reply_markup=InlineKeyboardMarkup(
+            inline_keyboard=[
+                [
+                    InlineKeyboardButton(
+                        text="◀️ К карточке",
+                        callback_data=f"member_card:{group.id}:{user_id}",
+                    )
+                ]
+            ]
+        ),
+    )
     await callback.answer()
 
 

@@ -10,7 +10,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import get_settings
 from app.services.safety import should_force_verification
-from app.db.models import Group, NewMemberRecord, RequiredChannel, TrustedUser
+from app.db.models import Group, GroupPassport, NewMemberRecord, RequiredChannel, TrustedUser
 from app.db.rank_models import RankAssignment
 from app.handlers.deferred_bans import enforce_pending_ban_on_join
 from app.services.captcha_state import claim_verified_captcha
@@ -21,6 +21,7 @@ from app.services.captcha_verification import (
     finalize_verified_captcha,
 )
 from app.services.deleted_accounts import track_group_member
+from app.services.passport import update_passport_from_group
 from app.services.public_identity import public_user_token
 from app.services.rank_departure import (
     deactivate_rank_on_leave,
@@ -119,10 +120,34 @@ async def welcome(message: Message, bot: Bot, session: AsyncSession, redis: Redi
         ))
         needs_verification = trusted is None and (group.settings.captcha_enabled or bool(channels) or raid_mode)
         decisions.append((member, needs_verification))
+        # Update cross-group passport: user just joined this group.
+        await update_passport_from_group(
+            session,
+            member.id,
+            group_id=group.id,
+            days_in_group=0,
+            is_trusted=trusted is not None,
+        )
     await session.commit()
 
     # Phase 2: network-only side effects, fully outside the database transaction.
     for member, needs_verification in decisions:
+        # Cross-group passport note for users known in other groups.
+        passport = await session.scalar(
+            select(GroupPassport).where(GroupPassport.user_telegram_id == member.id)
+        )
+        if (
+            passport
+            and passport.groups_known > 1
+            and passport.cross_group_trust in {"trusted", "watch"}
+        ):
+            trust_hint = {
+                "trusted": "✅ проверен в других группах",
+                "watch": "⚠️ под наблюдением в других группах",
+            }[passport.cross_group_trust]
+            await message.answer(
+                f"{public_user_token(member.id)} — {trust_hint}."
+            )
         if needs_verification:
             try:
                 await bot.restrict_chat_member(message.chat.id, member.id, permissions=RESTRICTED)
